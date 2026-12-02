@@ -329,3 +329,7 @@ main-view.fxml (View) → MainController → RecordingOrderService → Recording
   действия («Обновить», «Открыть заказ») через `setActions(...)`.
 - **Переход между вкладками.** `mainTabs.getSelectionModel().select(tab)` переключает вкладку, затем нужная
   строка выделяется (`getSelectionModel().select(...)`) и прокручивается в видимую область (`scrollTo`).
+
+## КР №3. Серверное приложение
+
+Запуск, API и миграции описаны в [инструкции backend](backend/README.md).
