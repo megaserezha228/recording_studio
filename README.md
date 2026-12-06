@@ -330,6 +330,6 @@ main-view.fxml (View) → MainController → RecordingOrderService → Recording
 - **Переход между вкладками.** `mainTabs.getSelectionModel().select(tab)` переключает вкладку, затем нужная
   строка выделяется (`getSelectionModel().select(...)`) и прокручивается в видимую область (`scrollTo`).
 
-## КР №3. Серверное приложение
+## КР №3. Серверное и веб-приложение
 
-Запуск, API и миграции описаны в [инструкции backend](backend/README.md).
+Запуск, веб-интерфейс, API и миграции описаны в [инструкции backend](backend/README.md).
