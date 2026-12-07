@@ -1,0 +1,1 @@
+<resources><string name="app_name">Студия звукозаписи</string><style name="StudioTheme" parent="Theme.MaterialComponents.DayNight.NoActionBar"><item name="colorPrimary">#225E50</item><item name="colorSecondary">#467769</item></style></resources>
