@@ -1,15 +1,3 @@
-# Необязательный вариант: база данных КР №1 в Docker.
-#
-#   docker compose up -d      — запустить PostgreSQL (при первом запуске выполнится db/schema.sql)
-#   docker compose ps         — проверить состояние (STATUS должен быть healthy)
-#   docker compose down       — остановить (данные сохраняются в volume)
-#
-# После запуска в src/main/resources/database.properties укажите порт 5433:
-#   db.url=jdbc:postgresql://localhost:5433/recording_studio?connectTimeout=5
-#
-# Порт 5433 выбран, чтобы не конфликтовать с локальным PostgreSQL (5432)
-# и с PostgreSQL демонстрационной системы из архива (55432).
-
 services:
   recording-studio-db:
     image: postgres:16-alpine
