@@ -20,10 +20,6 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/**
- * Проверка добавления и редактирования заказа (Часть 3) без базы данных:
- * вместо JDBC-репозиториев используются простые реализации в памяти.
- */
 class RecordingOrderServiceSaveTest {
 
     private final InMemoryOrders orders = new InMemoryOrders();
@@ -36,7 +32,7 @@ class RecordingOrderServiceSaveTest {
         service.create(order);
 
         assertThat(order.getId()).isPositive();
-        assertThat(order.getPrice()).isEqualTo(14400);   // 4 ч × 3000 ₽ (сингл) + 20% за высокий приоритет
+        assertThat(order.getPrice()).isEqualTo(14400);   
         assertThat(orders.findById(order.getId())).isPresent();
     }
 
@@ -74,7 +70,7 @@ class RecordingOrderServiceSaveTest {
         assertThatThrownBy(() -> service.update(pastDate)).hasMessageContaining("в прошлом");
 
         RecordingOrder jump = copyOf(old);
-        jump.setStatus(OrderStatus.COMPLETED);   // CREATED → COMPLETED запрещён
+        jump.setStatus(OrderStatus.COMPLETED);   
         assertThatThrownBy(() -> service.update(jump)).hasMessageContaining("переход статуса");
     }
 
@@ -103,7 +99,6 @@ class RecordingOrderServiceSaveTest {
         return copy;
     }
 
-    /** Заказы в памяти: findById возвращает копию, как при чтении из БД. */
     private static final class InMemoryOrders implements RecordingOrderRepository {
         private final Map<Integer, RecordingOrder> rows = new HashMap<>();
         private int nextId = 1;
@@ -120,14 +115,13 @@ class RecordingOrderServiceSaveTest {
         @Override public boolean update(RecordingOrder order) {
             return rows.replace(order.getId(), copyOf(order)) != null;
         }
-        @Override public boolean deleteById(int id) { return rows.remove(id) != null; }
+        @Override public boolean deleteById(int id, long version) { return rows.remove(id) != null; }
         @Override public List<RecordingOrder> findByStatus(OrderStatus status) { return List.of(); }
         @Override public List<RecordingOrder> findByType(RecordingType type) { return List.of(); }
         @Override public List<RecordingOrder> findByPriority(Priority priority) { return List.of(); }
         @Override public List<RecordingOrder> findByClientId(int clientId) { return List.of(); }
     }
 
-    /** В «базе» есть только клиент с id=1. */
     private static final class OneClient implements ClientRepository {
         @Override public Client save(Client client) { return client; }
         @Override public Optional<Client> findById(int id) { return Optional.empty(); }

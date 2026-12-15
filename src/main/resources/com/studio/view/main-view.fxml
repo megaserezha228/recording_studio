@@ -1,15 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!--
-    Главное окно приложения «Студия звукозаписи».
-
-    FXML описывает только внешний вид: какие элементы есть и как они расположены.
-    fx:controller — класс, который управляет этим окном.
-    fx:id        — имя поля в контроллере (с аннотацией @FXML), куда FXMLLoader
-                   подставит созданный элемент.
-    onAction="#имяМетода" — метод контроллера, вызываемый при нажатии/выборе.
--->
-
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.ComboBox?>
@@ -36,9 +26,8 @@
             fx:controller="com.studio.controller.MainController"
             styleClass="root-pane">
 
-    <!-- ================= ВЕРХ: заголовок и состояние подключения ================= -->
     <top>
-        <!-- Заголовок приложения и состояние подключения к БД -->
+        
         <HBox styleClass="app-header" alignment="CENTER_LEFT" spacing="14">
             <StackPane styleClass="rec-mark">
                 <Region styleClass="rec-dot"/>
@@ -52,16 +41,14 @@
         </HBox>
     </top>
 
-    <!-- ================= ЦЕНТР: вкладки «Заказы» и «Клиенты» ================= -->
     <center>
         <TabPane fx:id="mainTabs" tabClosingPolicy="UNAVAILABLE" styleClass="main-tabs">
 
-            <!-- ===== Вкладка «Заказы»: действия, поиск/фильтры, таблица и карточка ===== -->
             <Tab fx:id="ordersTab" text="Заказы">
                 <BorderPane>
                     <top>
                         <VBox>
-                            <!-- Панель действий с записями -->
+                            
                             <HBox styleClass="action-bar" alignment="CENTER_LEFT" spacing="8">
                                 <Button text="Добавить" onAction="#onAdd" styleClass="button-primary">
                                     <tooltip><Tooltip text="Создать новый заказ на запись"/></tooltip>
@@ -85,7 +72,6 @@
                                 </Button>
                             </HBox>
 
-                            <!-- Поиск, фильтрация и сортировка -->
                             <FlowPane styleClass="filter-bar" hgap="12" vgap="10">
                                 <VBox styleClass="filter-group">
                                     <Label text="Поиск" styleClass="filter-label"/>
@@ -120,7 +106,6 @@
                         </VBox>
                     </top>
 
-                    <!-- Таблица заказов + карточка выбранного заказа -->
                     <center>
                         <HBox spacing="14" styleClass="content">
                             <TableView fx:id="ordersTable" HBox.hgrow="ALWAYS" styleClass="orders-table">
@@ -140,7 +125,6 @@
                                 </columnResizePolicy>
                             </TableView>
 
-                            <!-- Карточка выбранного заказа: просмотр без обращения к БД вручную -->
                             <ScrollPane styleClass="details-scroll" fitToWidth="true"
                                         prefWidth="310" minWidth="270" maxWidth="340">
                                 <VBox styleClass="details-card" spacing="12">
@@ -183,7 +167,7 @@
                                             <Label fx:id="detailsPrice" styleClass="details-value, details-price"
                                                    GridPane.rowIndex="6" GridPane.columnIndex="1"/>
                                         </GridPane>
-                                        <!-- Переход по связи заказ → клиент -->
+                                        
                                         <Button text="Карточка клиента и его заказы →" onAction="#onShowClient" styleClass="button-link">
                                             <tooltip><Tooltip text="Открыть клиента на вкладке «Клиенты»"/></tooltip>
                                         </Button>
@@ -212,16 +196,12 @@
                 </BorderPane>
             </Tab>
 
-            <!-- ===== Вкладка «Клиенты»: клиенты, карточка клиента и его заказы ===== -->
-            <!-- Разметка вкладки — в clients-tab.fxml, контроллер — ClientsTabController.
-                 FXMLLoader внедрит его в поле MainController.clientsViewController (fx:id + "Controller"). -->
             <Tab fx:id="clientsTab" text="Клиенты">
                 <fx:include fx:id="clientsView" source="clients-tab.fxml"/>
             </Tab>
         </TabPane>
     </center>
 
-    <!-- ================= НИЗ: строка состояния ================= -->
     <bottom>
         <HBox styleClass="status-bar" alignment="CENTER_LEFT" spacing="12">
             <Label fx:id="countLabel" styleClass="status-count"/>

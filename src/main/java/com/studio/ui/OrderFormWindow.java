@@ -17,12 +17,6 @@ import java.net.URL;
 import java.util.Objects;
 import java.util.Optional;
 
-/**
- * Открывает форму заказа (order-form.fxml) в отдельном модальном окне.
- * <p>
- * Модальность WINDOW_MODAL: пока форма открыта, главное окно недоступно,
- * а {@code showAndWait()} возвращает управление только после закрытия формы.
- */
 public final class OrderFormWindow {
 
     private static final String FORM_VIEW = "/com/studio/view/order-form.fxml";
@@ -31,10 +25,6 @@ public final class OrderFormWindow {
     private OrderFormWindow() {
     }
 
-    /**
-     * @param order заказ для редактирования или null для добавления
-     * @return сохранённый заказ; пусто, если пользователь закрыл форму без сохранения
-     */
     public static Optional<RecordingOrder> show(Window owner, RecordingOrderService orderService,
                                                 ClientService clientService, RecordingOrder order) {
         FXMLLoader loader = new FXMLLoader(resource(FORM_VIEW));
@@ -46,7 +36,7 @@ public final class OrderFormWindow {
             throw new UncheckedIOException("Не удалось загрузить форму заказа", e);
         }
         OrderFormController controller = loader.getController();
-        controller.init(order);   // список клиентов читается из БД здесь, до показа окна
+        controller.init(order);   
 
         Stage stage = new Stage();
         stage.initOwner(owner);

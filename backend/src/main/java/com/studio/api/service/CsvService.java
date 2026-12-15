@@ -2,179 +2,138 @@ package com.studio.api.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.studio.api.domain.*;
-import com.studio.api.dto.OrderData.*;
-import com.studio.api.error.ApiError;
+import com.studio.api.dto.Orders.*;
+import com.studio.api.domain.RecordingOrder;
+import static com.studio.api.domain.StudioTypes.*;
+import com.studio.api.error.Problem;
+import com.studio.api.filter.OrderFilter;
+import com.studio.api.repository.OrderRepository;
+import com.studio.api.security.Current;
 import jakarta.validation.Validator;
-import org.apache.commons.csv.*;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.OptimisticLockingFailureException;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
-
 import java.io.*;
-import java.nio.ByteBuffer;
-import java.nio.charset.*;
-import java.security.*;
 import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.*;
+import org.apache.commons.csv.*;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Transactional
 public class CsvService {
-    private static final String[] HEADER = {"code","title","description","clientId","status","type",
-            "priority","recordingDate","hours","depositPaid","tags"};
-    private static final int MAX_BYTES = 1_048_576;
-    private static final int MAX_ROWS = 1000;
-
-    public record RowError(long row, String message) {}
-    public record Preview(UUID previewId, int valid, int invalid, List<RowError> errors) {}
-    public record Applied(int created, int updated, int skipped, List<RowError> errors) {}
+    private static final String[] HEADER = {"code", "title", "description", "status", "type", "priority",
+            "clientId", "recordingDate", "hours", "paid", "tags"};
+    public record RowError(long row, String message) {
+    }
+    public record Preview(UUID previewId, int valid, int invalid, List<RowError> errors) {
+    }
+    private record Row(UUID id, Input input) {
+    }
+    private record Check(List<Row> rows, List<RowError> errors) {
+        String versions() {
+            StringJoiner versions = new StringJoiner(",");
+            for (Row row : rows) {
+                versions.add(row.id() == null ? "new" : row.id() + "/" + row.input().version());
+            }
+            return versions.toString();
+        }
+    }
 
     private final OrderService orders;
+    private final OrderRules rules;
+    private final OrderRepository repository;
+    private final JdbcClient db;
     private final Validator validator;
-    private final JdbcTemplate db;
     private final ObjectMapper json;
-
-    public CsvService(OrderService orders, Validator validator, JdbcTemplate db, ObjectMapper json) {
+    public CsvService(OrderService orders, OrderRules rules, OrderRepository repository, JdbcClient db,
+            Validator validator, ObjectMapper json) {
         this.orders = orders;
-        this.validator = validator;
+        this.rules = rules;
+        this.repository = repository;
         this.db = db;
+        this.validator = validator;
         this.json = json;
     }
-
-    @Transactional(isolation=Isolation.REPEATABLE_READ)
-    public Preview preview(UUID user, MultipartFile file, ImportMode mode) throws IOException {
-        byte[] bytes = read(file);
-        Map<Long, Long> versions = new LinkedHashMap<>();
+    public String export(OrderFilter filter) throws IOException {
+        StringWriter out = new StringWriter();
+        try (CSVPrinter csv = new CSVPrinter(out, CSVFormat.DEFAULT.builder().setHeader(HEADER).get())) {
+            for (View o : orders.export(filter))
+                csv.printRecord(o.code(), o.title(), o.description(), o.status(), o.type(), o.priority(),
+                        o.clientId(), o.recordingDate(), o.hours(), o.paid(),
+                        json.writeValueAsString(o.tags()));
+        }
+        return out.toString();
+    }
+    private Row read(CSVRecord r, Mode mode, Set<String> codes) throws IOException {
+        if (!r.isConsistent())
+            throw Problem.bad("Число столбцов отличается от заголовка");
+        String code = r.get("code");
+        if (!codes.add(code))
+            throw Problem.bad("Повтор кода в файле");
+        RecordingOrder existing = repository.findByCode(code).orElse(null);
+        if (existing != null && mode == Mode.NEW)
+            throw Problem.bad("Код уже существует");
+        if (!Set.of("true", "false").contains(r.get("paid")))
+            throw Problem.bad("paid принимает true или false");
+        Set<String> tags = json.readValue(r.get("tags"), new TypeReference<Set<String>>() {
+        });
+        Input input = new Input(code, r.get("title"), r.get("description"), Status.valueOf(r.get("status")),
+                Type.valueOf(r.get("type")), Priority.valueOf(r.get("priority")),
+                Integer.parseInt(r.get("clientId")), LocalDate.parse(r.get("recordingDate")),
+                Integer.parseInt(r.get("hours")), Boolean.parseBoolean(r.get("paid")), tags,
+                existing == null ? null : existing.version);
+        var failures = validator.validate(input);
+        if (!failures.isEmpty())
+            throw Problem.bad("Проверьте поле " + failures.iterator().next().getPropertyPath());
+        rules.validate(existing, input);
+        return new Row(existing == null ? null : existing.uuid, input);
+    }
+    private Check check(String content, Mode mode) {
+        List<Row> rows = new ArrayList<>();
         List<RowError> errors = new ArrayList<>();
         Set<String> codes = new HashSet<>();
-        for (CSVRecord row : parse(bytes)) {
-            long line = row.getRecordNumber() + 1;
-            try {
-                Input input = input(row);
-                if (!codes.add(input.code())) throw ApiError.bad("Код уже встречался в файле");
-                Long version = orders.checkImport(input, mode);
-                versions.put(line, version == null ? -1L : version);
-            } catch (ApiError ex) {
-                errors.add(new RowError(line, ex.getMessage()));
+        CSVFormat format = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).get();
+        try (CSVParser csv = CSVParser.parse(content, format)) {
+            if (!csv.getHeaderNames().equals(List.of(HEADER)))
+                throw Problem.bad("Заголовки CSV должны совпадать с экспортом");
+            for (CSVRecord r : csv) {
+                try {
+                    rows.add(read(r, mode, codes));
+                } catch (Problem e) {
+                    errors.add(new RowError(r.getRecordNumber() + 1, e.getMessage()));
+                } catch (IOException | IllegalArgumentException | java.time.DateTimeException e) {
+                    errors.add(new RowError(r.getRecordNumber() + 1,
+                            "Проверьте дату, числа, теги и перечисления"));
+                }
             }
+        } catch (IOException | UncheckedIOException e) {
+            throw Problem.bad("Повреждённый CSV");
         }
-        UUID id = UUID.randomUUID();
-        db.update("DELETE FROM csv_preview WHERE expires_at <= now()");
-        db.update("INSERT INTO csv_preview(id,user_id,digest,versions) VALUES (?,?,?,?)",
-                id, user, digest(bytes), json.writeValueAsString(versions));
-        return new Preview(id, versions.size(), errors.size(), errors);
+        if (rows.isEmpty() && errors.isEmpty())
+            throw Problem.bad("Файл пуст");
+        return new Check(rows, errors);
     }
-
-    public Applied apply(UUID user, MultipartFile file, UUID preview) throws IOException {
-        byte[] bytes = read(file);
-        List<CSVRecord> rows = parse(bytes);
-        String content = db.query("""
-                DELETE FROM csv_preview WHERE id=? AND user_id=? AND digest=? AND expires_at > now() RETURNING versions
-                """, (rs,row) -> rs.getString(1), preview, user, digest(bytes))
-                .stream().findFirst().orElseThrow(() -> ApiError.conflict("Проверка устарела, уже применена или файл изменился"));
-        Map<Long, Long> versions = json.readValue(content, new TypeReference<>() {});
-        int created = 0;
-        int updated = 0;
-        List<RowError> failures = new ArrayList<>();
-        for (CSVRecord row : rows) {
-            long line = row.getRecordNumber() + 1;
-            Long version = versions.get(line);
-            if (version == null) continue;
-            try {
-                if (orders.importRow(input(row), version == -1 ? null : version)) created++;
-                else updated++;
-            } catch (ApiError ex) {
-                failures.add(new RowError(line, ex.getMessage()));
-            } catch (OptimisticLockingFailureException | DataIntegrityViolationException ex) {
-                failures.add(new RowError(line, "Конфликт данных. Повторите проверку CSV"));
-            }
+    public Preview preview(String content, Mode mode) {
+        var check = check(content, mode);
+        UUID id = null;
+        if (check.errors().isEmpty()) {
+            id = UUID.randomUUID();
+            db.sql("delete from import_previews where expires_at<=now()").update();
+            db.sql("insert into import_previews(id,account_id,content,mode,versions,expires_at) values(?,?,?,?,?,now()+interval '15 minutes')")
+                    .params(id, Current.user().id(), content, mode.name(), check.versions()).update();
         }
-        return new Applied(created, updated, rows.size() - versions.size(), failures);
+        return new Preview(id, check.rows().size(), check.errors().size(), check.errors());
     }
-
-    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
-    public void export(Filter filter, String sort, String direction, Writer writer) throws IOException {
-        var page = orders.exportPage(filter, 0, sort, direction);
-        var csv = new CSVPrinter(writer, CSVFormat.DEFAULT.builder().setHeader(HEADER).get());
-        while (true) {
-            for (Details order : page) {
-                csv.printRecord(order.code(), spreadsheetSafe(order.title()), spreadsheetSafe(order.description()),
-                        order.clientId(), order.status().name(), order.type().name(), order.priority().name(),
-                        order.recordingDate(), order.hours(), order.depositPaid(), spreadsheetSafe(String.join("|", order.tags())));
-            }
-            if (!page.hasNext()) break;
-            page = orders.exportPage(filter, page.getNumber() + 1, sort, direction);
-        }
-        csv.flush();
-    }
-
-    private Input input(CSVRecord row) {
-        if (!row.isConsistent()) throw ApiError.bad("Число столбцов не совпадает с заголовком");
-        try {
-            String deposit = row.get("depositPaid");
-            if (!deposit.equalsIgnoreCase("true") && !deposit.equalsIgnoreCase("false"))
-                throw ApiError.bad("depositPaid должен содержать true или false");
-            String tags = decodeText(row.get("tags"));
-            Input input = new Input(row.get("code"), decodeText(row.get("title")), decodeText(row.get("description")),
-                    UUID.fromString(row.get("clientId")), OrderStatus.valueOf(row.get("status")),
-                    RecordingType.valueOf(row.get("type")), Priority.valueOf(row.get("priority")),
-                    LocalDate.parse(row.get("recordingDate")), Integer.parseInt(row.get("hours")),
-                    Boolean.valueOf(deposit), tags.isEmpty() ? Set.of() : new LinkedHashSet<>(Arrays.asList(tags.split("\\|", -1))), null);
-            var errors = validator.validate(input);
-            if (!errors.isEmpty()) {
-                var error = errors.stream().min(Comparator.comparing(e -> e.getPropertyPath().toString())).orElseThrow();
-                throw ApiError.bad(error.getPropertyPath() + ": " + error.getMessage());
-            }
-            return input;
-        } catch (IllegalArgumentException | DateTimeParseException ex) {
-            throw ApiError.bad("Проверьте UUID клиента, перечисления, дату и число часов");
-        }
-    }
-
-    private static List<CSVRecord> parse(byte[] bytes) {
-        try {
-            String input = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-            if (input.startsWith("\uFEFF")) input = input.substring(1);
-            try (var parser = CSVFormat.DEFAULT.builder().setHeader().setSkipHeaderRecord(true).get().parse(new StringReader(input))) {
-                if (!parser.getHeaderNames().equals(List.of(HEADER))) throw ApiError.bad("Заголовок CSV должен совпадать с форматом экспорта");
-                List<CSVRecord> records = parser.stream().limit(MAX_ROWS + 1L).toList();
-                if (records.isEmpty() || records.size() > MAX_ROWS) throw ApiError.bad("CSV должен содержать от 1 до 1000 строк данных");
-                return records;
-            }
-        } catch (IOException | UncheckedIOException | IllegalArgumentException ex) {
-            throw ApiError.bad("Файл должен быть корректным CSV в UTF-8");
-        }
-    }
-
-    private static byte[] read(MultipartFile file) throws IOException {
-        if (file.isEmpty() || file.getSize() > MAX_BYTES) throw ApiError.bad("Выберите непустой CSV-файл до 1 МБ");
-        return file.getBytes();
-    }
-
-    private static String spreadsheetSafe(String value) {
-        return value.startsWith("'") || formulaLike(value) ? "'" + value : value;
-    }
-
-    private static String decodeText(String value) {
-        if (value.startsWith("'") && (value.startsWith("''") || formulaLike(value.substring(1)))) return value.substring(1);
-        return value;
-    }
-
-    private static boolean formulaLike(String value) {
-        String stripped = value.stripLeading();
-        return value.startsWith("\t") || value.startsWith("\r") || value.startsWith("\n")
-                || (!stripped.isEmpty() && "=+-@＝＋－＠".indexOf(stripped.charAt(0)) >= 0);
-    }
-
-    private static String digest(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException(ex);
-        }
+    public int apply(UUID previewId) {
+        var saved = db.sql(
+                "delete from import_previews where id=? and account_id=? and expires_at>now() returning content,mode,versions")
+                .params(previewId, Current.user().id()).query().listOfRows().stream().findFirst()
+                .orElseThrow(Problem::missing);
+        var check = check((String) saved.get("content"), Mode.valueOf((String) saved.get("mode")));
+        if (!check.errors().isEmpty() || !check.versions().equals(saved.get("versions")))
+            throw Problem.conflict("Данные изменились. Проверьте файл повторно");
+        for (Row row : check.rows())
+            orders.save(row.id(), row.input());
+        return check.rows().size();
     }
 }

@@ -13,7 +13,7 @@ public interface RecordingOrderRepository {
     Optional<RecordingOrder> findById(int id);
     List<RecordingOrder> findAll();
     boolean update(RecordingOrder order);
-    boolean deleteById(int id);
+    boolean deleteById(int id, long version);
     List<RecordingOrder> findByStatus(OrderStatus status);
     List<RecordingOrder> findByType(RecordingType type);
     List<RecordingOrder> findByPriority(Priority priority);

@@ -1,4 +1,3 @@
-$ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-docker compose --env-file "$root/.env" -f "$PSScriptRoot/docker-compose.yml" up --build -d --wait
+docker compose --env-file "$root/.env" -f "$PSScriptRoot/docker-compose.yml" up -d --build --wait
 exit $LASTEXITCODE

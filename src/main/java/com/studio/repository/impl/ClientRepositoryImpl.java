@@ -1,6 +1,7 @@
 package com.studio.repository.impl;
 
 import com.studio.exception.DatabaseException;
+import com.studio.exception.BusinessException;
 import com.studio.model.Client;
 import com.studio.model.ClientRole;
 import com.studio.repository.ClientRepository;
@@ -13,20 +14,24 @@ import java.util.Optional;
 
 public class ClientRepositoryImpl implements ClientRepository {
 
+    private static final boolean SHARED = DatabaseManager.shared();
+    private static final String VISIBLE = SHARED ? " AND NOT deleted" : "";
     private static final String INSERT =
             "INSERT INTO clients (full_name, email, phone, role) VALUES (?, ?, ?, ?)";
     private static final String SELECT_BY_ID =
-            "SELECT * FROM clients WHERE id = ?";
+            "SELECT * FROM clients WHERE id = ?" + VISIBLE;
     private static final String SELECT_BY_EMAIL =
-            "SELECT * FROM clients WHERE email = ?";
+            "SELECT * FROM clients WHERE email = ?" + VISIBLE;
     private static final String SELECT_ALL =
-            "SELECT * FROM clients ORDER BY id";
+            "SELECT * FROM clients WHERE true" + VISIBLE + " ORDER BY id";
     private static final String UPDATE =
-            "UPDATE clients SET full_name=?, email=?, phone=?, role=? WHERE id=?";
+            "UPDATE clients SET full_name=?, email=?, phone=?, role=? WHERE id=?" + VISIBLE;
     private static final String DELETE =
-            "DELETE FROM clients WHERE id=?";
+            (SHARED ? "UPDATE clients SET deleted=true, active=false WHERE id=? AND NOT deleted"
+                    : "DELETE FROM clients WHERE id=?")
+                    + " AND NOT EXISTS (SELECT 1 FROM recording_orders WHERE client_id=clients.id)";
     private static final String EXISTS =
-            "SELECT 1 FROM clients WHERE id=?";
+            "SELECT 1 FROM clients WHERE id=?" + VISIBLE;
 
     @Override
     public Client save(Client client) {
@@ -43,7 +48,10 @@ public class ClientRepositoryImpl implements ClientRepository {
             }
             return client;
         } catch (SQLException e) {
-            throw new DatabaseException("Ошибка сохранения клиента: " + e.getMessage(), e);
+            if ("23505".equals(e.getSQLState())) {
+                throw new BusinessException("Клиент с такой почтой или телефоном уже существует");
+            }
+            throw new DatabaseException("Не удалось сохранить клиента", e);
         }
     }
 
@@ -99,16 +107,36 @@ public class ClientRepositoryImpl implements ClientRepository {
             ps.setInt(5, client.getId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
+            if ("23505".equals(e.getSQLState())) {
+                throw new BusinessException("Клиент с такой почтой или телефоном уже существует");
+            }
             throw new DatabaseException("Ошибка обновления клиента", e);
         }
     }
 
     @Override
     public boolean deleteById(int id) {
-        try (Connection conn = DatabaseManager.getConnection();
-             PreparedStatement ps = conn.prepareStatement(DELETE)) {
-            ps.setInt(1, id);
-            return ps.executeUpdate() > 0;
+        try (Connection conn = DatabaseManager.getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement lock = conn.prepareStatement("SELECT id FROM clients WHERE id=? FOR UPDATE");
+                 PreparedStatement ps = conn.prepareStatement(DELETE)) {
+                lock.setInt(1, id);
+                try (ResultSet rows = lock.executeQuery()) {
+                    if (!rows.next()) {
+                        conn.rollback();
+                        return false;
+                    }
+                }
+                ps.setInt(1, id);
+                if (ps.executeUpdate() == 0) {
+                    throw new BusinessException("Нельзя удалить клиента, пока за ним числятся заказы.");
+                }
+                conn.commit();
+                return true;
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
         } catch (SQLException e) {
             throw new DatabaseException("Ошибка удаления клиента", e);
         }
@@ -128,12 +156,14 @@ public class ClientRepositoryImpl implements ClientRepository {
     }
 
     private Client mapRow(ResultSet rs) throws SQLException {
-        return new Client(
+        Client client = new Client(
                 rs.getInt("id"),
                 rs.getString("full_name"),
                 rs.getString("email"),
                 rs.getString("phone"),
                 ClientRole.valueOf(rs.getString("role")),
                 rs.getTimestamp("created_at").toLocalDateTime());
+        if (SHARED) client.setActive(rs.getBoolean("active"));
+        return client;
     }
 }

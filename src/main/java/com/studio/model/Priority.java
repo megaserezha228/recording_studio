@@ -1,9 +1,5 @@
 package com.studio.model;
 
-/**
- * Приоритет заказа.
- * name() (LOW, MEDIUM, HIGH) хранится в БД, title — показывается пользователю.
- */
 public enum Priority {
     LOW("Низкий"),
     MEDIUM("Средний"),
@@ -19,7 +15,6 @@ public enum Priority {
         return title;
     }
 
-    /** toString() используется ComboBox и TableView для отображения значения. */
     @Override
     public String toString() {
         return title;

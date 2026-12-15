@@ -13,13 +13,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 
-/**
- * Проверка поиска, фильтрации и сортировки без базы данных:
- * applyQuery работает с уже загруженным списком.
- */
 class RecordingOrderServiceQueryTest {
 
-    // Репозитории для applyQuery не нужны.
     private final RecordingOrderService service = new RecordingOrderService(null, null);
 
     private final List<RecordingOrder> orders = List.of(

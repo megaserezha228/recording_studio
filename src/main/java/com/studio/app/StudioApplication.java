@@ -22,15 +22,6 @@ import java.io.IOException;
 import java.net.URL;
 import java.util.Objects;
 
-/**
- * JavaFX-приложение «Студия звукозаписи».
- * <p>
- * Stage — окно, Scene — содержимое окна, Node — любой элемент интерфейса
- * (кнопка, таблица, панель). Интерфейс главного окна описан в main-view.fxml,
- * а его поведение — в {@link MainController}.
- * <p>
- * Слои: FXML (View) → Controller → Service → Repository (DAO, JDBC) → PostgreSQL.
- */
 public class StudioApplication extends Application {
 
     private static final Logger log = LoggerFactory.getLogger(StudioApplication.class);
@@ -46,17 +37,13 @@ public class StudioApplication extends Application {
     public void start(Stage stage) throws IOException {
         installGlobalErrorHandler();
 
-        // ===== Сборка слоёв (внедрение зависимостей вручную) =====
         ClientRepository clientRepository = new ClientRepositoryImpl();
         RecordingOrderRepository orderRepository = new RecordingOrderRepositoryImpl();
         RecordingOrderService orderService = new RecordingOrderService(orderRepository, clientRepository);
         ClientService clientService = new ClientService(clientRepository);
 
-        // ===== Загрузка интерфейса из FXML =====
         FXMLLoader loader = new FXMLLoader(resource(MAIN_VIEW));
-        // FXMLLoader сам создаёт контроллер, указанный в fx:controller.
-        // Фабрика контроллеров позволяет передать в него сервис через конструктор.
-        // Она же используется для вложенных FXML (fx:include) — вкладки «Клиенты».
+
         loader.setControllerFactory(type -> {
             if (type == MainController.class) {
                 return new MainController(orderService, clientService);
@@ -72,22 +59,16 @@ public class StudioApplication extends Application {
         Scene scene = new Scene(root, 1280, 780);
         scene.getStylesheets().add(resource(STYLESHEET).toExternalForm());
 
-        stage.setTitle("Студия звукозаписи — заказы на запись");
+        stage.setTitle("Студия звукозаписи - заказы на запись");
         stage.setMinWidth(1040);
         stage.setMinHeight(620);
         stage.setScene(scene);
         stage.show();
 
-        // Данные загружаем после показа окна, чтобы возможное сообщение
-        // об ошибке подключения появилось поверх главного окна.
         Platform.runLater(controller::loadData);
         log.info("Главное окно открыто");
     }
 
-    /**
-     * Любое неперехваченное исключение в потоке JavaFX показывается пользователю
-     * понятным сообщением, а подробности уходят в журнал.
-     */
     private void installGlobalErrorHandler() {
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             log.error("Необработанная ошибка в потоке {}", thread.getName(), error);

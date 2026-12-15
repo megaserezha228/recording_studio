@@ -1,101 +1,45 @@
 package com.studio.api.domain;
 
-import com.studio.api.dto.OrderData.Input;
 import jakarta.persistence.*;
-import org.hibernate.annotations.Formula;
-
 import java.time.*;
 import java.util.*;
+import static com.studio.api.domain.StudioTypes.*;
 
 @Entity
-@Table(name="recording_orders")
+@Table(name = "recording_orders")
 public class RecordingOrder {
-    public static final String PRICE_BAND = "case when price >= 20000 then 'HIGH' when price >= 10000 then 'MEDIUM' else 'LOW' end";
-
-    @Id @GeneratedValue(strategy=GenerationType.IDENTITY)
-    private Integer id;
-    @Column(nullable=false, updatable=false)
-    private UUID uuid = UUID.randomUUID();
-    private String code;
-    private String title;
-    private String description;
-    @ManyToOne(fetch=FetchType.LAZY, optional=false)
-    @JoinColumn(name="client_id")
-    private Client client;
+    @Id
+    public UUID uuid;
+    public String code;
+    public String title;
+    public String description;
     @Enumerated(EnumType.STRING)
-    private OrderStatus status;
+    public Status status;
     @Enumerated(EnumType.STRING)
-    private RecordingType type;
+    public Type type;
     @Enumerated(EnumType.STRING)
-    private Priority priority;
-    private LocalDate recordingDate;
-    private int hours;
-    private int price;
-    private boolean depositPaid;
-    private boolean archived;
-    private LocalDateTime createdAt = LocalDateTime.now();
-    private LocalDateTime updatedAt = createdAt;
+    public Priority priority;
+    public int clientId;
+    public LocalDate recordingDate;
+    public int hours;
+    public int price;
+    public boolean paid;
+    public boolean archived;
     @Version
-    private Long version;
+    public Long version;
+    public LocalDateTime createdAt;
+    public LocalDateTime updatedAt;
+
     @ElementCollection
-    @CollectionTable(name="order_tag", joinColumns=@JoinColumn(name="order_id"))
-    @Column(name="tag")
-    private Set<String> tags = new HashSet<>();
-    @Formula(PRICE_BAND)
-    private String priceBand;
+    @CollectionTable(name = "order_tags", joinColumns = @JoinColumn(name = "order_uuid"))
+    @Column(name = "tag")
+    public Set<String> tags = new TreeSet<>();
 
-    public RecordingOrder() {}
-
-    public void edit(Input input, Client client, Set<String> tags) {
-        code = input.code();
-        title = input.title();
-        description = input.description();
-        this.client = client;
-        status = input.status();
-        type = input.type();
-        priority = input.priority();
-        recordingDate = input.recordingDate();
-        hours = input.hours();
-        price = type.price(priority, hours);
-        depositPaid = input.depositPaid();
-        this.tags.clear();
-        this.tags.addAll(tags);
-        touch();
+    public Load workload() {
+        if (hours <= 3)
+            return Load.SHORT;
+        if (hours <= 8)
+            return Load.STANDARD;
+        return Load.LONG;
     }
-
-    public void archive(boolean value) {
-        archived = value;
-        touch();
-    }
-
-    public void status(OrderStatus value) {
-        status = value;
-        touch();
-    }
-
-    public void tag(String value, boolean add) {
-        boolean changed = add ? tags.add(value) : tags.remove(value);
-        if (changed) touch();
-    }
-
-    private void touch() { updatedAt = LocalDateTime.now(); }
-
-    public UUID uuid() { return uuid; }
-    public String code() { return code; }
-    public String title() { return title; }
-    public String description() { return description; }
-    public Client client() { return client; }
-    public OrderStatus status() { return status; }
-    public RecordingType type() { return type; }
-    public Priority priority() { return priority; }
-    public LocalDate recordingDate() { return recordingDate; }
-    public int hours() { return hours; }
-    public int price() { return price; }
-    public boolean depositPaid() { return depositPaid; }
-    public boolean archived() { return archived; }
-    public LocalDateTime createdAt() { return createdAt; }
-    public LocalDateTime updatedAt() { return updatedAt; }
-    public Long version() { return version; }
-    public Set<String> tags() { return Collections.unmodifiableSet(tags); }
-    public String priceBand() { return price >= 20000 ? "HIGH" : price >= 10000 ? "MEDIUM" : "LOW"; }
 }

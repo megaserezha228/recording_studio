@@ -12,16 +12,15 @@ import java.util.Optional;
 
 public class RecordingOrderRepositoryImpl implements RecordingOrderRepository {
 
+    private static final boolean SHARED = DatabaseManager.shared();
     private static final String INSERT =
             "INSERT INTO recording_orders " +
             "(title, description, status, type, priority, client_id, " +
             " recording_date, hours, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
-    /**
-     * Базовый SELECT: заказ + имя и телефон клиента (JOIN по внешнему ключу client_id).
-     */
+    
     private static final String BASE_SELECT =
             "SELECT o.*, c.full_name AS client_name, c.phone AS client_phone " +
-            "FROM recording_orders o JOIN clients c ON c.id = o.client_id ";
+            "FROM recording_orders o JOIN clients c ON c.id = o.client_id " + (SHARED ? "AND NOT o.archived " : "");
     private static final String SELECT_BY_ID =
             BASE_SELECT + "WHERE o.id = ?";
     private static final String SELECT_ALL =
@@ -29,9 +28,13 @@ public class RecordingOrderRepositoryImpl implements RecordingOrderRepository {
     private static final String UPDATE =
             "UPDATE recording_orders SET title=?, description=?, status=?, type=?, " +
             "priority=?, client_id=?, recording_date=?, hours=?, price=?, " +
-            "updated_at=CURRENT_TIMESTAMP WHERE id=?";
+            "updated_at=CURRENT_TIMESTAMP " + (SHARED
+                    ? ", version=version+1 WHERE id=? AND version=? AND NOT archived"
+                    : "WHERE id=?");
     private static final String DELETE =
-            "DELETE FROM recording_orders WHERE id=?";
+            SHARED ? "UPDATE recording_orders SET archived=true, version=version+1, updated_at=now() "
+                    + "WHERE id=? AND version=? AND NOT archived"
+                    : "DELETE FROM recording_orders WHERE id=?";
     private static final String SELECT_BY_STATUS =
             BASE_SELECT + "WHERE o.status = ? ORDER BY o.id";
     private static final String SELECT_BY_TYPE =
@@ -98,6 +101,7 @@ public class RecordingOrderRepositoryImpl implements RecordingOrderRepository {
             ps.setInt(8, order.getHours());
             ps.setInt(9, order.getPrice());
             ps.setInt(10, order.getId());
+            if (SHARED) ps.setLong(11, order.getVersion());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DatabaseException("Ошибка обновления заказа", e);
@@ -105,10 +109,11 @@ public class RecordingOrderRepositoryImpl implements RecordingOrderRepository {
     }
 
     @Override
-    public boolean deleteById(int id) {
+    public boolean deleteById(int id, long version) {
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(DELETE)) {
             ps.setInt(1, id);
+            if (SHARED) ps.setLong(2, version);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
             throw new DatabaseException("Не удалось удалить заказ", e);
@@ -173,6 +178,7 @@ public class RecordingOrderRepositoryImpl implements RecordingOrderRepository {
                 rs.getInt("price"),
                 rs.getTimestamp("created_at").toLocalDateTime(),
                 rs.getTimestamp("updated_at").toLocalDateTime());
+        if (SHARED) order.setVersion(rs.getLong("version"));
         order.setClientName(rs.getString("client_name"));
         order.setClientPhone(rs.getString("client_phone"));
         return order;

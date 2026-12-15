@@ -5,6 +5,11 @@ import java.util.Objects;
 
 public class Client {
     private int id;
+    private boolean active = true;
+
+    public boolean isActive() { return active; }
+    public void setActive(boolean active) { this.active = active; }
+
     private String fullName;
     private String email;
     private String phone;

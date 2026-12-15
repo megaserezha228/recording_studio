@@ -26,13 +26,11 @@ public record AuthController(AuthService auth, @Value("${app.minutes}") int minu
     }
     @PostMapping("/login")
     public Session login(@Valid @RequestBody Login input, HttpServletRequest req, HttpServletResponse res) {
-        Session session = auth.login(input);
-        return input.clientType() == ClientType.NATIVE ? session : signedIn(session, req, res);
+        return signedIn(auth.login(input), req, res);
     }
     @PostMapping("/refresh")
     public Session refresh(@Valid @RequestBody Token token, HttpServletRequest req, HttpServletResponse res) {
-        Session session = auth.refresh(token);
-        return token.clientType() == ClientType.NATIVE ? session : signedIn(session, req, res);
+        return signedIn(auth.refresh(token), req, res);
     }
     @PostMapping("/logout")
     public void logout(@Valid @RequestBody Token token, HttpServletRequest req, HttpServletResponse res) {

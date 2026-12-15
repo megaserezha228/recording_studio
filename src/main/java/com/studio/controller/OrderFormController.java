@@ -10,6 +10,7 @@ import com.studio.model.RecordingType;
 import com.studio.service.ClientService;
 import com.studio.service.RecordingOrderService;
 import com.studio.ui.Dialogs;
+import com.studio.ui.ClientDialog;
 import com.studio.ui.Formatters;
 import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
@@ -29,14 +30,6 @@ import org.slf4j.LoggerFactory;
 import java.time.LocalDate;
 import java.util.Optional;
 
-/**
- * Контроллер формы заказа (order-form.fxml) — добавление и редактирование.
- * <p>
- * Форма только собирает значения из полей в объект {@link RecordingOrder}
- * и передаёт его сервису. Бизнес-правила (длина названия, дата, переходы статусов,
- * расчёт стоимости) проверяет {@link RecordingOrderService}; если правило нарушено,
- * сервис бросает исключение, а форма показывает его текст и остаётся открытой.
- */
 public class OrderFormController {
 
     private static final Logger log = LoggerFactory.getLogger(OrderFormController.class);
@@ -44,10 +37,8 @@ public class OrderFormController {
     private final RecordingOrderService orderService;
     private final ClientService clientService;
 
-    /** Редактируемый заказ; null — режим добавления. */
     private RecordingOrder editedOrder;
 
-    /** Сохранённый заказ (с id из БД); пусто, если пользователь нажал «Отмена». */
     private RecordingOrder savedOrder;
 
     @FXML private Label formTitle;
@@ -73,37 +64,32 @@ public class OrderFormController {
         typeBox.setItems(FXCollections.observableArrayList(RecordingType.values()));
         priorityBox.setItems(FXCollections.observableArrayList(Priority.values()));
         hoursSpinner.setValueFactory(new SpinnerValueFactory.IntegerSpinnerValueFactory(1, 12, 2));
-        // Дата выбирается в календаре, часы — стрелками: ввести «не число» нельзя.
+        
         datePicker.setEditable(false);
         hoursSpinner.setEditable(false);
 
-        // В списке клиентов показываем имя и роль, а не id.
         clientBox.setConverter(new StringConverter<>() {
             @Override
             public String toString(Client client) {
-                return client == null ? "" : client.getFullName() + " — " + client.getRole();
+                return client == null ? "" : client.getFullName() + " - " + client.getRole();
             }
 
             @Override
             public Client fromString(String text) {
-                return null;   // список не редактируемый, обратное преобразование не нужно
+                return null;   
             }
         });
 
-        // Стоимость пересчитывается при каждом изменении типа, приоритета или часов.
         typeBox.valueProperty().addListener((obs, oldValue, newValue) -> updatePricePreview());
         priorityBox.valueProperty().addListener((obs, oldValue, newValue) -> updatePricePreview());
         hoursSpinner.valueProperty().addListener((obs, oldValue, newValue) -> updatePricePreview());
     }
 
-    /**
-     * Подготавливает форму. Вызывается окном {@code OrderFormWindow} после загрузки FXML.
-     *
-     * @param order заказ для редактирования или null для добавления нового
-     */
     public void init(RecordingOrder order) {
         this.editedOrder = order;
-        clientBox.setItems(FXCollections.observableArrayList(clientService.getAll()));
+        clientBox.setItems(FXCollections.observableArrayList(clientService.getAll().stream()
+                .filter(c -> c.isActive() || (order != null && c.getId() == order.getClientId()))
+                .toList()));
 
         if (order == null) {
             formTitle.setText("Новый заказ");
@@ -139,9 +125,16 @@ public class OrderFormController {
         updatePricePreview();
     }
 
-    /** Результат работы формы: сохранённый заказ или пусто, если сохранения не было. */
     public Optional<RecordingOrder> getSavedOrder() {
         return Optional.ofNullable(savedOrder);
+    }
+
+    @FXML
+    private void onAddClient() {
+        ClientDialog.show(window(), clientService, null).ifPresent(client -> {
+            clientBox.getItems().add(client);
+            clientBox.setValue(client);
+        });
     }
 
     @FXML
@@ -163,7 +156,7 @@ public class OrderFormController {
             savedOrder = order;
             close();
         } catch (BusinessException | EntityNotFoundException e) {
-            // Нарушено бизнес-правило: форма остаётся открытой, введённые данные не теряются.
+            
             log.info("Заказ не сохранён: {}", e.getMessage());
             Dialogs.showError(window(), "Заказ не сохранён", e);
         } catch (RuntimeException e) {
@@ -177,10 +170,6 @@ public class OrderFormController {
         close();
     }
 
-    /**
-     * Собирает значения полей в новый объект. Заказ из таблицы не изменяется,
-     * поэтому при «Отмене» или ошибке сохранения таблица показывает прежние данные.
-     */
     private RecordingOrder collectOrder() {
         RecordingOrder order = new RecordingOrder(
                 titleField.getText() == null ? null : titleField.getText().trim(),
@@ -191,9 +180,10 @@ public class OrderFormController {
                 clientBox.getValue().getId(),
                 datePicker.getValue(),
                 hoursSpinner.getValue(),
-                0);   // стоимость рассчитает сервис
+                0);   
         if (editedOrder != null) {
             order.setId(editedOrder.getId());
+            order.setVersion(editedOrder.getVersion());
         }
         order.setClientName(clientBox.getValue().getFullName());
         return order;
@@ -204,7 +194,7 @@ public class OrderFormController {
         Priority priority = priorityBox.getValue();
         Integer hours = hoursSpinner.getValue();
         if (type == null || priority == null || hours == null) {
-            pricePreview.setText("—");
+            pricePreview.setText("-");
             return;
         }
         pricePreview.setText(Formatters.money(orderService.calculatePrice(type, priority, hours))

@@ -12,10 +12,6 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * Связанные данные (Часть 4): заказы клиента и итоги по ним.
- * Методы работают с уже загруженным списком, поэтому БД не нужна.
- */
 class RecordingOrderServiceClientOrdersTest {
 
     private final RecordingOrderService service = new RecordingOrderService(null, null);
@@ -42,8 +38,8 @@ class RecordingOrderServiceClientOrdersTest {
         ClientOrdersSummary summary = service.summarize(service.ordersOfClient(orders, 1));
 
         assertThat(summary.total()).isEqualTo(3);
-        assertThat(summary.active()).isEqualTo(1);              // только «Создан»
-        assertThat(summary.totalPrice()).isEqualTo(14400 + 6000); // отменённый не считается
+        assertThat(summary.active()).isEqualTo(1);              
+        assertThat(summary.totalPrice()).isEqualTo(14400 + 6000); 
     }
 
     @Test

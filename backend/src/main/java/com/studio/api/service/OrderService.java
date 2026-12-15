@@ -1,183 +1,118 @@
 package com.studio.api.service;
 
-import com.studio.api.domain.*;
-import com.studio.api.dto.OrderData.*;
-import com.studio.api.dto.PageResult;
-import com.studio.api.error.ApiError;
-import com.studio.api.filter.*;
+import com.studio.api.domain.RecordingOrder;
+import static com.studio.api.domain.StudioTypes.*;
+import com.studio.api.dto.Orders.*;
+import com.studio.api.error.Problem;
+import com.studio.api.filter.OrderFilter;
 import com.studio.api.repository.OrderRepository;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.OptimisticLockingFailureException;
-import org.springframework.data.domain.*;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
-
-import java.time.LocalDate;
+import java.time.*;
 import java.util.*;
-import java.util.stream.Collectors;
+import org.springframework.data.domain.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Transactional
 public class OrderService {
-    private static final Map<String, String> SORT = Map.of("recordingDate", "recordingDate", "title", "title",
-            "price", "price", "hours", "hours", "createdAt", "createdAt", "code", "code");
     private final OrderRepository orders;
-    private final ClientService clients;
+    private final OrderRules rules;
     private final AuditService audit;
-    private final boolean allowDeletion;
-    private final TransactionTemplate transactions;
 
-    public OrderService(OrderRepository orders, ClientService clients, AuditService audit, PlatformTransactionManager manager,
-                        @Value("${app.permanent-delete}") boolean allowDeletion) {
+    public OrderService(OrderRepository orders, OrderRules rules, AuditService audit) {
         this.orders = orders;
-        this.clients = clients;
+        this.rules = rules;
         this.audit = audit;
-        this.allowDeletion = allowDeletion;
-        transactions = new TransactionTemplate(manager);
     }
-
-    @Transactional(readOnly=true)
-    public PageResult<Details> list(Filter filter, int page, int size, String sort, String direction) {
-        return PageResult.from(orders.findAll(OrderSpecifications.match(filter),
-                PageRequestFactory.of(page, size, sort, direction, SORT)).map(Details::from));
+    private RecordingOrder get(UUID id) {
+        return orders.findById(id).orElseThrow(Problem::missing);
     }
-
-    public Slice<Details> exportPage(Filter filter, int page, String sort, String direction) {
-        var request = PageRequestFactory.of(page, 100, sort, direction, SORT);
-        return orders.findBy(OrderSpecifications.match(filter), query -> query.slice(request)).map(Details::from);
+    public View one(UUID id) {
+        return View.of(get(id));
     }
-
-    @Transactional(readOnly=true)
-    public Details get(UUID id) { return Details.from(require(id)); }
-
-    public RecordingOrder require(UUID id) {
-        return orders.findByUuid(id).orElseThrow(() -> ApiError.missing("Заказ не найден"));
+    public Page<View> list(OrderFilter filter, Pageable page) {
+        return orders.findAll(filter.spec(), page).map(View::of);
     }
-
-    @Transactional
-    public Details save(UUID id, Input input) {
-        RecordingOrder order = id == null ? new RecordingOrder() : require(id);
-        if (id != null && !Objects.equals(order.version(), input.version())) {
-            throw ApiError.conflict("Запись уже изменена. Обновите её перед повторной попыткой");
+    public List<View> export(OrderFilter filter) {
+        return orders.findAll(filter.spec(), Sort.by("code")).stream().map(View::of).toList();
+    }
+    private void version(RecordingOrder o, Long expected) {
+        if (expected == null)
+            throw Problem.bad("Укажите version");
+        if (!expected.equals(o.version))
+            throw Problem.conflict("Заказ изменён. Откройте его заново");
+    }
+    private void status(RecordingOrder o, Status next) {
+        if (next == null || !o.status.allows(next))
+            throw Problem.bad("Недопустимый переход статуса");
+        o.status = next;
+    }
+    public View save(UUID id, Input input) {
+        boolean fresh = id == null;
+        RecordingOrder o = fresh ? new RecordingOrder() : get(id);
+        if (fresh) {
+            o.uuid = UUID.randomUUID();
+            o.createdAt = LocalDateTime.now();
+        } else {
+            version(o, input.version());
         }
-        apply(order, input, id == null);
-        return Details.from(order);
+        rules.validate(fresh ? null : o, input);
+        o.status = input.status();
+        o.code = input.code();
+        o.title = input.title().trim();
+        o.description = input.description().trim();
+        o.type = input.type();
+        o.priority = input.priority();
+        o.hours = input.hours();
+        o.price = o.type.price(o.hours, o.priority);
+        o.clientId = input.clientId();
+        o.recordingDate = input.recordingDate();
+        o.paid = input.paid();
+        o.tags.clear();
+        input.tags().forEach(tag -> o.tags.add(tag.trim()));
+        o.updatedAt = LocalDateTime.now();
+        orders.saveAndFlush(o);
+        audit.log(fresh ? "CREATE" : "UPDATE", "ORDER", o.uuid, o.code);
+        return View.of(o);
     }
-
-    @Transactional(readOnly=true)
-    public Long checkImport(Input input, ImportMode mode) {
-        var existing = orders.findByCode(input.code());
-        if (existing.isPresent() && mode == ImportMode.CREATE_ONLY) {
-            throw ApiError.conflict("Код уже используется");
-        }
-        validate(existing.orElse(null), input);
-        normalizedTags(input);
-        return existing.map(RecordingOrder::version).orElse(null);
+    public View archive(UUID id, boolean archived, long expected) {
+        RecordingOrder o = get(id);
+        version(o, expected);
+        o.archived = archived;
+        return changed(o, archived ? "ARCHIVE" : "RESTORE");
     }
-
-    @Transactional
-    public boolean importRow(Input input, Long expectedVersion) {
-        var existing = orders.findByCode(input.code());
-        if (!Objects.equals(existing.map(RecordingOrder::version).orElse(null), expectedVersion)) {
-            throw ApiError.conflict("Заказ изменился во время импорта");
-        }
-        apply(existing.orElseGet(RecordingOrder::new), input, existing.isEmpty());
-        return existing.isEmpty();
-    }
-
-    private void apply(RecordingOrder order, Input input, boolean creating) {
-        Client client = validate(creating ? null : order, input);
-        order.edit(input, client, normalizedTags(input));
-        orders.saveAndFlush(order);
-        audit.record(creating ? "ORDER_CREATE" : "ORDER_UPDATE", "ORDER", order.uuid(), order.code());
-    }
-
-    private Client validate(RecordingOrder order, Input input) {
-        Client client = clients.require(input.clientId());
-        if (!client.active() && (order == null || !order.client().uuid().equals(client.uuid()))) {
-            throw ApiError.bad("Для заказа требуется активный клиент");
-        }
-        if ((order == null || !input.recordingDate().equals(order.recordingDate()))
-                && input.recordingDate().isBefore(LocalDate.now())) {
-            throw ApiError.bad("Дата записи не может быть в прошлом");
-        }
-        if (order != null && order.archived()) throw ApiError.conflict("Сначала восстановите заказ из архива");
-        if (order == null && input.status() != OrderStatus.CREATED) throw ApiError.bad("Новый заказ должен иметь статус «Создан»");
-        if (order != null) verifyTransition(order, input.status());
-        return client;
-    }
-
-    private static Set<String> normalizedTags(Input input) {
-        return input.tags().stream().map(OrderSpecifications::normalizeTag).collect(Collectors.toSet());
-    }
-
-    private static void verifyTransition(RecordingOrder order, OrderStatus next) {
-        if (!order.status().permits(next)) throw ApiError.bad("Этот переход статуса недоступен");
-    }
-
-    @Transactional
-    public Details archive(UUID id, boolean archived) {
-        RecordingOrder order = require(id);
-        if (order.archived() != archived) {
-            order.archive(archived);
-            orders.flush();
-            audit.record(archived ? "ORDER_ARCHIVE" : "ORDER_RESTORE", "ORDER", order.uuid(), order.code());
-        }
-        return Details.from(order);
-    }
-
-    @Transactional
-    public void permanent(UUID id) {
-        if (!allowDeletion) throw new ApiError(HttpStatus.FORBIDDEN, "Окончательное удаление отключено в настройках");
-        RecordingOrder order = require(id);
-        if (!order.archived()) throw ApiError.conflict("Сначала архивируйте заказ");
-        orders.delete(order);
+    private View changed(RecordingOrder o, String event) {
+        o.updatedAt = LocalDateTime.now();
         orders.flush();
-        audit.record("ORDER_DELETE", "ORDER", id, order.code());
+        audit.log(event, "ORDER", o.uuid, o.code);
+        return View.of(o);
     }
-
-    public BulkResult bulk(Bulk input) {
-        if (input.action() == BulkAction.STATUS && input.status() == null) throw ApiError.bad("Укажите статус");
-        String tag = switch (input.action()) {
+    public void permanent(UUID id, long expected) {
+        RecordingOrder o = get(id);
+        version(o, expected);
+        if (!o.archived)
+            throw Problem.bad("Сначала архивируйте заказ");
+        orders.delete(o);
+        audit.log("DELETE", "ORDER", id, o.code);
+    }
+    public void bulkOne(UUID id, Bulk request) {
+        RecordingOrder o = get(id);
+        switch (request.operation()) {
+            case ARCHIVE -> o.archived = true;
+            case RESTORE -> o.archived = false;
+            case STATUS -> status(o, request.status());
             case ADD_TAG, REMOVE_TAG -> {
-                if (input.tag() == null) throw ApiError.bad("Укажите тег");
-                yield OrderSpecifications.normalizeTag(input.tag());
-            }
-            default -> null;
-        };
-        List<UUID> successful = new ArrayList<>();
-        List<Failed> errors = new ArrayList<>();
-        for (UUID id : input.ids()) {
-            try {
-                transactions.executeWithoutResult(transaction -> {
-                    RecordingOrder order = require(id);
-                    if (order.archived() && input.action() != BulkAction.ARCHIVE && input.action() != BulkAction.RESTORE)
-                        throw ApiError.conflict("Сначала восстановите заказ из архива");
-                    switch (input.action()) {
-                        case ARCHIVE -> order.archive(true);
-                        case RESTORE -> order.archive(false);
-                        case STATUS -> {
-                            verifyTransition(order, input.status());
-                            order.status(input.status());
-                        }
-                        case ADD_TAG -> {
-                            if (order.tags().size() >= 20 && !order.tags().contains(tag)) throw ApiError.bad("У заказа уже 20 тегов");
-                            order.tag(tag, true);
-                        }
-                        case REMOVE_TAG -> order.tag(tag, false);
-                    }
-                    audit.record("BULK_" + input.action(), "ORDER", id, order.code());
-                });
-                successful.add(id);
-            } catch (ApiError ex) {
-                errors.add(new Failed(id, ex.getMessage()));
-            } catch (OptimisticLockingFailureException | DataIntegrityViolationException ex) {
-                errors.add(new Failed(id, "Конфликт данных. Обновите заказ"));
+                if (request.tag() == null || request.tag().isBlank())
+                    throw Problem.bad("Введите тег");
+                String tag = request.tag().trim();
+                if (request.operation() == Operation.ADD_TAG) {
+                    o.tags.add(tag);
+                    if (o.tags.size() > 30)
+                        throw Problem.bad("Максимум 30 тегов");
+                } else
+                    o.tags.remove(tag);
             }
         }
-        return new BulkResult(successful, errors);
+        changed(o, request.operation().name());
     }
 }

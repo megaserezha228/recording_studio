@@ -1,9 +1,5 @@
 package com.studio.model;
 
-/**
- * Роль клиента студии.
- * name() хранится в БД, title — показывается пользователю.
- */
 public enum ClientRole {
     SOLO_ARTIST("Сольный исполнитель"),
     BAND("Группа"),

@@ -11,12 +11,6 @@ import javafx.stage.Window;
 
 import java.util.Optional;
 
-/**
- * Стандартные диалоговые окна приложения: ошибка, информация, подтверждение.
- * <p>
- * Пользователь видит понятный текст, а не stack trace.
- * Технические подробности пишутся в журнал (slf4j) там, где ошибка перехвачена.
- */
 public final class Dialogs {
 
     private static final String STYLESHEET = "/com/studio/css/styles.css";
@@ -38,12 +32,6 @@ public final class Dialogs {
         alert.showAndWait();
     }
 
-    /**
-     * Окно подтверждения опасного действия (например, удаления).
-     * По умолчанию выделена кнопка «Отмена», чтобы случайный Enter ничего не удалил.
-     *
-     * @return true — пользователь подтвердил действие
-     */
     public static boolean confirm(Window owner, String title, String header,
                                   String message, String confirmButtonText) {
         ButtonType confirmType = new ButtonType(confirmButtonText, ButtonBar.ButtonData.OK_DONE);
@@ -61,7 +49,6 @@ public final class Dialogs {
         return result.isPresent() && result.get() == confirmType;
     }
 
-    /** Превращает исключение в текст, понятный пользователю. */
     public static String userMessage(Throwable error) {
         if (error instanceof BusinessException || error instanceof EntityNotFoundException) {
             return error.getMessage();

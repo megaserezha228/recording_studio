@@ -1,8 +1,5 @@
 package com.studio.service;
 
-/**
- * Поля, по которым можно отсортировать список заказов в главном окне.
- */
 public enum OrderSortField {
     RECORDING_DATE("Дата записи"),
     PRICE("Стоимость"),

@@ -1,9 +1,5 @@
 package com.studio.model;
 
-/**
- * Статус заказа на запись.
- * name() хранится в БД, title — показывается пользователю.
- */
 public enum OrderStatus {
     CREATED("Создан"),
     CONFIRMED("Подтверждён"),
@@ -21,10 +17,6 @@ public enum OrderStatus {
         return title;
     }
 
-    /**
-     * Бизнес-правило: разрешены только определённые переходы между статусами.
-     * COMPLETED и CANCELLED — финальные состояния.
-     */
     public boolean canTransitionTo(OrderStatus next) {
         if (next == null) return false;
         return switch (this) {
@@ -36,7 +28,6 @@ public enum OrderStatus {
         };
     }
 
-    /** Заказ ещё не завершён и не отменён. */
     public boolean isActive() {
         return this == CREATED || this == CONFIRMED || this == IN_PROGRESS;
     }

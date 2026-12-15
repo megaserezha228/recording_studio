@@ -6,6 +6,11 @@ import java.util.Objects;
 
 public class RecordingOrder {
     private int id;
+    private long version;
+
+    public long getVersion() { return version; }
+    public void setVersion(long version) { this.version = version; }
+
     private String title;
     private String description;
     private OrderStatus status;
@@ -18,9 +23,6 @@ public class RecordingOrder {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
-    // Данные связанного клиента (заполняются через JOIN в репозитории,
-    // в таблицу recording_orders не сохраняются). Нужны, чтобы в интерфейсе
-    // показывать имя клиента, а не технический client_id.
     private String clientName;
     private String clientPhone;
 
@@ -44,7 +46,6 @@ public class RecordingOrder {
         this.updatedAt = updatedAt;
     }
 
-    /** Конструктор для создания нового заказа (без id и timestamps). */
     public RecordingOrder(String title, String description,
                           OrderStatus status, RecordingType type, Priority priority,
                           int clientId, LocalDate recordingDate, int hours, int price) {

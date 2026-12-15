@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.VBox?>
+<VBox xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+      prefWidth="380" spacing="8" styleClass="form-pane">
+    <Label text="Имя или название"/>
+    <TextField fx:id="fullName"/>
+    <Label text="Электронная почта"/>
+    <TextField fx:id="email" promptText="name@example.org"/>
+    <Label text="Телефон"/>
+    <TextField fx:id="phone" promptText="+7 (999) 123-45-67"/>
+    <Label text="Роль"/>
+    <ComboBox fx:id="role" maxWidth="Infinity"/>
+</VBox>

@@ -24,31 +24,22 @@ import javafx.scene.layout.VBox;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntConsumer;
+import java.util.function.Consumer;
 
-/**
- * Контроллер вкладки «Клиенты» (clients-tab.fxml).
- * <p>
- * Показывает таблицу клиентов, а для выбранного клиента — карточку и связанные с ним заказы.
- * Данные из БД сюда передаёт {@link MainController} после каждой загрузки ({@link #setData}),
- * поэтому вкладка всегда показывает то же состояние, что и вкладка «Заказы».
- */
 public class ClientsTabController {
 
     private final RecordingOrderService orderService;
 
-    /** Все заказы последней загрузки: из них выбираются заказы клиента. */
     private List<RecordingOrder> allOrders = List.of();
 
-    /** Количество заказов у каждого клиента: id клиента → число заказов. */
     private Map<Integer, Long> ordersPerClient = Map.of();
 
-    /** Клиенты для таблицы (ObservableList — таблица обновляется сама). */
     private final ObservableList<Client> clients = FXCollections.observableArrayList();
 
-    /** Заказы выбранного клиента для таблицы в карточке. */
     private final ObservableList<RecordingOrder> clientOrders = FXCollections.observableArrayList();
 
-    /** Что сделать по кнопке «Обновить» и при открытии заказа — задаёт главное окно. */
+    private Consumer<Client> saveClientAction;
+    private Consumer<Client> deleteClientAction;
     private Runnable refreshAction = () -> { };
     private IntConsumer openOrderAction = orderId -> { };
 
@@ -96,16 +87,13 @@ public class ClientsTabController {
         updateCount();
     }
 
-    /**
-     * Таблица клиентов. Здесь включена встроенная сортировка TableView:
-     * щелчок по заголовку колонки сортирует строки (повторный — в обратном порядке).
-     */
     private void setupClientsTable() {
         clientsTable.setItems(clients);
         clientsTable.setPlaceholder(new Label("Загрузка данных…"));
 
         clientIdColumn.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue().getId()));
-        clientNameColumn.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().getFullName()));
+        clientNameColumn.setCellValueFactory(c -> new ReadOnlyStringWrapper(
+                c.getValue().getFullName() + (c.getValue().isActive() ? "" : " (отключён)")));
         clientRoleColumn.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue().getRole()));
         clientEmailColumn.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().getEmail()));
         clientPhoneColumn.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().getPhone()));
@@ -116,7 +104,6 @@ public class ClientsTabController {
         clientOrdersColumn.getStyleClass().add("column-center");
     }
 
-    /** Таблица заказов выбранного клиента; двойной щелчок открывает заказ на вкладке «Заказы». */
     private void setupClientOrdersTable() {
         clientOrdersTable.setItems(clientOrders);
         clientOrdersTable.setPlaceholder(new Label("У клиента пока нет заказов."));
@@ -142,31 +129,22 @@ public class ClientsTabController {
         });
     }
 
-    // =====================================================================
-    // СВЯЗЬ С ГЛАВНЫМ ОКНОМ
-    // =====================================================================
-
-    /**
-     * @param refreshAction   перечитать данные из БД (кнопка «Обновить»)
-     * @param openOrderAction показать заказ с данным id на вкладке «Заказы»
-     */
-    public void setActions(Runnable refreshAction, IntConsumer openOrderAction) {
+    public void setActions(Runnable refreshAction, IntConsumer openOrderAction, Consumer<Client> saveClientAction,
+                           Consumer<Client> deleteClientAction) {
+        this.deleteClientAction = deleteClientAction;
+        this.saveClientAction = saveClientAction;
         this.refreshAction = refreshAction;
         this.openOrderAction = openOrderAction;
     }
 
-    /**
-     * Принимает свежие данные из БД. Выбранный клиент остаётся выбранным,
-     * его карточка и список заказов пересчитываются.
-     */
     public void setData(List<Client> loadedClients, List<RecordingOrder> loadedOrders) {
         Client selected = clientsTable.getSelectionModel().getSelectedItem();
 
         allOrders = loadedOrders;
-        // Счётчики заказов задаются до setAll, чтобы новые строки сразу показали верные значения.
+        
         ordersPerClient = orderService.countOrdersByClient(loadedOrders);
         clients.setAll(loadedClients);
-        clientsTable.sort();   // сохранить сортировку, выбранную щелчком по заголовку
+        clientsTable.sort();   
         clientsTable.setPlaceholder(new Label("В базе пока нет клиентов."));
         updateCount();
 
@@ -176,7 +154,6 @@ public class ClientsTabController {
         showClient(clientsTable.getSelectionModel().getSelectedItem());
     }
 
-    /** Данные не загрузились: таблицы пусты, вместо них — подсказка. */
     public void showLoadError() {
         allOrders = List.of();
         ordersPerClient = Map.of();
@@ -187,7 +164,6 @@ public class ClientsTabController {
         showClient(null);
     }
 
-    /** Выделяет клиента и прокручивает таблицу к нему (переход из карточки заказа). */
     public void selectClient(int clientId) {
         clients.stream()
                 .filter(c -> c.getId() == clientId)
@@ -198,9 +174,22 @@ public class ClientsTabController {
                 }, () -> clientsTable.getSelectionModel().clearSelection());
     }
 
-    // =====================================================================
-    // ОБРАБОТЧИКИ
-    // =====================================================================
+    @FXML
+    private void onAddClient() {
+        saveClientAction.accept(null);
+    }
+
+    @FXML
+    private void onDeleteClient() {
+        Client selected = clientsTable.getSelectionModel().getSelectedItem();
+        if (selected != null) deleteClientAction.accept(selected);
+    }
+
+    @FXML
+    private void onEditClient() {
+        Client selected = clientsTable.getSelectionModel().getSelectedItem();
+        if (selected != null) saveClientAction.accept(selected);
+    }
 
     @FXML
     private void onRefresh() {
@@ -214,10 +203,6 @@ public class ClientsTabController {
             openOrderAction.accept(order.getId());
         }
     }
-
-    // =====================================================================
-    // КАРТОЧКА КЛИЕНТА
-    // =====================================================================
 
     private void showClient(Client client) {
         boolean hasClient = client != null;
@@ -233,7 +218,7 @@ public class ClientsTabController {
         clientRole.setText(client.getRole().getTitle());
         clientEmail.setText(Formatters.orDash(client.getEmail()));
         clientPhone.setText(Formatters.orDash(client.getPhone()));
-        clientSince.setText(client.getCreatedAt() == null ? "—" : Formatters.date(client.getCreatedAt().toLocalDate()));
+        clientSince.setText(client.getCreatedAt() == null ? "-" : Formatters.date(client.getCreatedAt().toLocalDate()));
 
         List<RecordingOrder> orders = orderService.ordersOfClient(allOrders, client.getId());
         clientOrders.setAll(orders);

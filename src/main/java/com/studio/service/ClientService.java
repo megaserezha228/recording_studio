@@ -34,10 +34,9 @@ public class ClientService {
 
     public void update(Client client) {
         validate(client);
-        if (!repository.existsById(client.getId())) {
+        if (!repository.update(client)) {
             throw new EntityNotFoundException("Клиент с id=" + client.getId() + " не найден");
         }
-        repository.update(client);
     }
 
     public void delete(int id) {
@@ -50,14 +49,6 @@ public class ClientService {
         return repository.existsById(id);
     }
 
-    // ============ БИЗНЕС-ПРАВИЛА КЛИЕНТА ============
-
-    /**
-     * Правило 1: ФИО обязательно, минимум 2 символа.
-     * Правило 2: email обязателен, валидного формата, уникален.
-     * Правило 3: телефон обязателен, формат +7XXXXXXXXXX.
-     * Правило 4: роль обязательна (enum).
-     */
     private void validate(Client client) {
         if (client == null) {
             throw new BusinessException("Клиент не может быть null");
@@ -65,10 +56,10 @@ public class ClientService {
         if (client.getFullName() == null || client.getFullName().isBlank()) {
             throw new BusinessException("ФИО клиента обязательно");
         }
-        if (client.getFullName().length() < 2) {
-            throw new BusinessException("ФИО должно содержать минимум 2 символа");
+        if (client.getFullName().length() < 2 || client.getFullName().length() > 100) {
+            throw new BusinessException("Введите имя или название от 2 до 100 символов");
         }
-        if (client.getEmail() == null
+        if (client.getEmail() == null || client.getEmail().length() > 100
                 || !client.getEmail().matches("^[\\w.+-]+@[\\w-]+\\.[\\w.]+$")) {
             throw new BusinessException("Некорректный email клиента");
         }

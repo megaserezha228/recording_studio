@@ -1,41 +1,36 @@
 package com.studio.api.controller;
 
-import com.studio.api.dto.AuthData.*;
-import com.studio.api.dto.PageResult;
-import com.studio.api.service.*;
+import java.util.*;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import java.util.UUID;
+import com.studio.api.dto.Accounts.*;
+import com.studio.api.service.AdminService;
 
 @RestController
 @RequestMapping("/api/admin")
-public class AdminController {
-    private final AuthService auth;
-    private final AuditService audit;
-    public AdminController(AuthService auth, AuditService audit) {
-        this.auth = auth;
-        this.audit = audit;
-    }
-
+public record AdminController(AdminService admin) {
     @GetMapping("/users")
-    PageResult<User> users(@RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size) {
-        return auth.page(page, size);
+    public Map<String, Object> users(@RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return admin.users(page, size);
     }
-    @PostMapping("/users") @ResponseStatus(HttpStatus.CREATED)
-    User create(@Valid @RequestBody UserCreate input) { return auth.create(input); }
+    @PostMapping("/users")
+    public UUID create(@Valid @RequestBody Edit input) {
+        return admin.save(null, input);
+    }
     @PutMapping("/users/{id}")
-    User update(@AuthenticationPrincipal User actor, @PathVariable UUID id, @Valid @RequestBody UserInput input) {
-        return auth.update(actor, id, input);
+    public UUID edit(@PathVariable UUID id, @Valid @RequestBody Edit input) {
+        return admin.save(id, input);
     }
-    @PostMapping("/users/{id}/reset-password") @ResponseStatus(HttpStatus.NO_CONTENT)
-    void reset(@PathVariable UUID id, @Valid @RequestBody PasswordReset input) { auth.reset(id, input.temporaryPassword()); }
-
+    @PostMapping("/users/{id}/reset-password")
+    public void reset(@PathVariable UUID id, @Valid @RequestBody Reset input) {
+        admin.reset(id, input);
+    }
     @GetMapping("/audit")
-    PageResult<AuditService.Event> audit(@RequestParam(defaultValue="") String q,
-            @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size,
-            @RequestParam(defaultValue="occurredAt") String sort, @RequestParam(defaultValue="desc") String direction) {
-        return audit.search(q, page, size, sort, direction);
+    public Map<String, Object> events(@RequestParam(defaultValue = "") String q,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "time") String sort,
+            @RequestParam(defaultValue = "desc") String direction) {
+        return admin.events(q, page, size, sort, direction);
     }
 }

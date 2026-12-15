@@ -12,6 +12,7 @@ import com.studio.service.OrderSortField;
 import com.studio.service.RecordingOrderService;
 import com.studio.ui.ChoiceItem;
 import com.studio.ui.Dialogs;
+import com.studio.ui.ClientDialog;
 import com.studio.ui.Formatters;
 import com.studio.ui.OrderFormWindow;
 import com.studio.ui.StatusBadgeCell;
@@ -33,6 +34,10 @@ import javafx.scene.control.TextField;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
+import javafx.stage.FileChooser;
+import com.studio.service.OrderCsv;
+import java.io.IOException;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,13 +45,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * Контроллер главного окна (main-view.fxml).
- * <p>
- * Отвечает только за интерфейс: принимает действия пользователя, собирает
- * параметры из элементов управления, вызывает сервис и показывает результат.
- * SQL здесь нет — работа с БД в репозитории, бизнес-правила в сервисе.
- */
 public class MainController {
 
     private static final Logger log = LoggerFactory.getLogger(MainController.class);
@@ -54,19 +52,10 @@ public class MainController {
     private final RecordingOrderService orderService;
     private final ClientService clientService;
 
-    /**
-     * Все заказы, загруженные из БД при последнем обновлении.
-     * Поиск и фильтры применяются к этому списку без повторного запроса к БД.
-     */
     private List<RecordingOrder> loadedOrders = List.of();
 
-    /**
-     * Список, который показывает таблица. ObservableList сообщает TableView
-     * о каждом изменении, и таблица перерисовывается автоматически.
-     */
     private final ObservableList<RecordingOrder> visibleOrders = FXCollections.observableArrayList();
 
-    // ===== Элементы интерфейса из FXML (связаны по fx:id) =====
     @FXML private Label connectionLabel;
 
     @FXML private Button editButton;
@@ -94,10 +83,6 @@ public class MainController {
     @FXML private Tab ordersTab;
     @FXML private Tab clientsTab;
 
-    /**
-     * Контроллер вкладки «Клиенты» (clients-tab.fxml, подключена через fx:include fx:id="clientsView").
-     * FXMLLoader внедряет его по имени поля: fx:id + "Controller".
-     */
     @FXML private ClientsTabController clientsViewController;
 
     @FXML private Label detailsPlaceholder;
@@ -119,7 +104,6 @@ public class MainController {
     @FXML private Label messageLabel;
     @FXML private Label lastUpdatedLabel;
 
-    /** Пока элементы фильтра сбрасываются программно, не пересчитываем список на каждое изменение. */
     private boolean updatingFilters;
 
     public MainController(RecordingOrderService orderService, ClientService clientService) {
@@ -127,48 +111,34 @@ public class MainController {
         this.clientService = clientService;
     }
 
-    /**
-     * Вызывается FXMLLoader автоматически после того, как все поля @FXML заполнены.
-     * Здесь настраиваются таблица, фильтры и обработчики, которые удобнее задать в коде.
-     */
     @FXML
     private void initialize() {
         setupTable();
         setupFilters();
 
-        // Вкладка «Клиенты» просит главное окно обновить данные или показать заказ.
-        clientsViewController.setActions(this::onRefresh, this::showOrder);
+        clientsViewController.setActions(this::onRefresh, this::showOrder, this::saveClient, this::deleteClient);
 
-        // Кнопки «Изменить» и «Удалить» доступны, только когда выбрана строка.
         var noSelection = ordersTable.getSelectionModel().selectedItemProperty().isNull();
         editButton.disableProperty().bind(noSelection);
         deleteButton.disableProperty().bind(noSelection);
 
-        // При выборе строки обновляется карточка заказа справа.
         ordersTable.getSelectionModel().selectedItemProperty()
                 .addListener((obs, oldOrder, newOrder) -> showDetails(newOrder));
 
-        // Поиск срабатывает при каждом изменении текста.
         searchField.textProperty().addListener((obs, oldText, newText) -> applyFilters());
 
         showDetails(null);
         updateCount();
     }
 
-    /** Первая загрузка данных (вызывается приложением после показа окна). */
     public void loadData() {
         reloadFromDatabase();
     }
-
-    // =====================================================================
-    // НАСТРОЙКА ТАБЛИЦЫ
-    // =====================================================================
 
     private void setupTable() {
         ordersTable.setItems(visibleOrders);
         ordersTable.setPlaceholder(new Label("Загрузка данных…"));
 
-        // cellValueFactory: какое значение из объекта RecordingOrder показать в колонке.
         idColumn.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue().getId()));
         titleColumn.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().getTitle()));
         clientColumn.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().getClientName()));
@@ -182,14 +152,12 @@ public class MainController {
         priorityColumn.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue().getPriority()));
         statusColumn.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue().getStatus()));
 
-        // cellFactory: как нарисовать ячейку (цвет статуса и приоритета, выравнивание).
         idColumn.getStyleClass().add("column-center");
         hoursColumn.getStyleClass().add("column-center");
         priceColumn.getStyleClass().add("column-right");
         statusColumn.setCellFactory(column -> new StatusBadgeCell<>());
         priorityColumn.setCellFactory(column -> new PriorityCell());
 
-        // Двойной щелчок по строке — редактирование заказа.
         ordersTable.setRowFactory(table -> {
             TableRow<RecordingOrder> row = new TableRow<>();
             row.setOnMouseClicked(event -> {
@@ -202,7 +170,6 @@ public class MainController {
         });
     }
 
-    /** Ячейка приоритета: высокий выделяется цветом. */
     private static final class PriorityCell extends TableCell<RecordingOrder, Priority> {
         @Override
         protected void updateItem(Priority priority, boolean empty) {
@@ -220,10 +187,6 @@ public class MainController {
             }
         }
     }
-
-    // =====================================================================
-    // ПОИСК, ФИЛЬТРЫ, СОРТИРОВКА
-    // =====================================================================
 
     private void setupFilters() {
         statusFilter.setItems(FXCollections.observableArrayList(
@@ -253,7 +216,6 @@ public class MainController {
         }
     }
 
-    /** Собирает параметры из элементов управления в один объект запроса. */
     private OrderQuery buildQuery() {
         return new OrderQuery(
                 searchField.getText(),
@@ -269,10 +231,6 @@ public class MainController {
         return item == null ? null : item.value();
     }
 
-    /**
-     * Применяет поиск, фильтры и сортировку к загруженным заказам
-     * и показывает результат в таблице. Выбранная строка сохраняется, если она осталась в списке.
-     */
     private void applyFilters() {
         if (updatingFilters) {
             return;
@@ -302,7 +260,6 @@ public class MainController {
                         () -> ordersTable.getSelectionModel().clearSelection());
     }
 
-    /** Выделяет заказ и прокручивает таблицу к нему, если он виден при текущих фильтрах. */
     private void selectOrder(Integer orderId) {
         restoreSelection(orderId);
         int index = ordersTable.getSelectionModel().getSelectedIndex();
@@ -323,10 +280,6 @@ public class MainController {
         setMessage("Фильтры сброшены");
     }
 
-    // =====================================================================
-    // ЗАГРУЗКА ДАННЫХ ИЗ БД
-    // =====================================================================
-
     @FXML
     private void onRefresh() {
         if (reloadFromDatabase()) {
@@ -334,25 +287,11 @@ public class MainController {
         }
     }
 
-    /**
-     * Перечитывает данные из БД; выбранный в таблице заказ остаётся выбранным.
-     *
-     * @return true — данные загружены успешно
-     */
     private boolean reloadFromDatabase() {
         RecordingOrder selected = ordersTable.getSelectionModel().getSelectedItem();
         return reloadFromDatabase(selected == null ? null : selected.getId());
     }
 
-    /**
-     * Читает все заказы и клиентов из PostgreSQL (через сервисы и репозитории)
-     * и заново применяет текущие фильтры. Вызывается после каждого добавления,
-     * изменения и удаления, поэтому таблицы всегда показывают актуальное состояние БД.
-     *
-     * @param selectOrderId заказ, который нужно выделить и показать после загрузки
-     *                      (например, только что добавленный или изменённый); null — без выделения
-     * @return true — данные загружены успешно
-     */
     private boolean reloadFromDatabase(Integer selectOrderId) {
         try {
             loadedOrders = orderService.getAll();
@@ -382,14 +321,10 @@ public class MainController {
         }
     }
 
-    // =====================================================================
-    // ДЕЙСТВИЯ С ЗАПИСЯМИ
-    // =====================================================================
-
     @FXML
     private void onAdd() {
         openOrderForm(null).ifPresent(saved -> {
-            // Новый заказ может не подходить под текущие фильтры — сбрасываем их, чтобы он был виден.
+            
             resetFilterControls();
             reloadFromDatabase(saved.getId());
             setMessage("Заказ «" + saved.getTitle() + "» добавлен");
@@ -410,21 +345,16 @@ public class MainController {
         });
     }
 
-    /**
-     * Открывает модальную форму заказа и ждёт её закрытия.
-     *
-     * @param order заказ для редактирования или null для добавления
-     * @return сохранённый заказ; пусто — форму закрыли без сохранения или её не удалось открыть
-     */
     private Optional<RecordingOrder> openOrderForm(RecordingOrder order) {
         try {
             Optional<RecordingOrder> saved = OrderFormWindow.show(window(), orderService, clientService, order);
             if (saved.isEmpty()) {
+                reloadFromDatabase();
                 setMessage(order == null ? "Добавление отменено" : "Изменение отменено");
             }
             return saved;
         } catch (RuntimeException e) {
-            // Например, не удалось прочитать список клиентов из БД.
+            
             log.error("Не удалось открыть форму заказа", e);
             Dialogs.showError(window(), "Не удалось открыть форму заказа", e);
             return Optional.empty();
@@ -446,7 +376,9 @@ public class MainController {
                 "Клиент: " + Formatters.orDash(selected.getClientName())
                         + "\nДата записи: " + Formatters.date(selected.getRecordingDate())
                         + "\nСтоимость: " + Formatters.money(selected.getPrice())
-                        + "\n\nЗаказ будет удалён из базы данных. Это действие нельзя отменить.",
+                        + (com.studio.config.DatabaseManager.shared()
+                            ? "\n\nЗаказ переместится в архив. Восстановить его можно на сайте."
+                            : "\n\nЗаказ будет удалён из базы данных. Это действие нельзя отменить."),
                 "Удалить");
         if (!confirmed) {
             setMessage("Удаление отменено");
@@ -454,7 +386,7 @@ public class MainController {
         }
 
         try {
-            orderService.delete(selected.getId());
+            orderService.delete(selected);
             log.info("Удалён заказ id={}", selected.getId());
             reloadFromDatabase();
             setMessage("Заказ «" + selected.getTitle() + "» удалён");
@@ -466,25 +398,38 @@ public class MainController {
 
     @FXML
     private void onStatistics() {
-        // TODO Раздел «Статистика»: открыть окно statistics-view.fxml с показателями
-        //  из RecordingOrderService.getStatistics() (не менее 5 показателей).
-        showNotImplemented("Статистика",
-                "Окно статистики будет сделано в разделе «Статистика».");
+
+        try {
+            String report = orderService.getStatistics().entrySet().stream()
+                    .sorted(java.util.Map.Entry.comparingByKey())
+                    .map(entry -> entry.getKey() + ": " + entry.getValue())
+                    .collect(Collectors.joining("\n"));
+            Dialogs.showInfo(window(), "Статистика", "Показатели студии за всё время", report);
+        } catch (RuntimeException e) {
+            Dialogs.showError(window(), "Не удалось загрузить статистику", e);
+        }
     }
 
     @FXML
     private void onExport() {
-        // TODO Раздел «Экспорт данных»: FileChooser → сохранить visibleOrders в .csv или .xlsx.
-        showNotImplemented("Экспорт",
-                "Экспорт текущего списка (" + visibleOrders.size()
-                        + " заказов) будет сделан в разделе «Экспорт данных».");
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Сохранить заказы");
+        chooser.setInitialFileName("orders.csv");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV", "*.csv"));
+        var file = chooser.showSaveDialog(window());
+        if (file == null) {
+            return;
+        }
+        try {
+            OrderCsv.write(file.toPath(), visibleOrders);
+            setMessage("Выгружено заказов: " + visibleOrders.size());
+        } catch (IOException | SecurityException e) {
+            log.error("Ошибка экспорта", e);
+            Dialogs.showError(window(), "Не удалось записать CSV",
+                    "Закройте файл, если он открыт, или выберите другую папку.");
+        }
     }
 
-    // =====================================================================
-    // СВЯЗАННЫЕ ДАННЫЕ: ПЕРЕХОДЫ ЗАКАЗ ↔ КЛИЕНТ
-    // =====================================================================
-
-    /** Кнопка в карточке заказа: открыть клиента этого заказа на вкладке «Клиенты». */
     @FXML
     private void onShowClient() {
         RecordingOrder selected = ordersTable.getSelectionModel().getSelectedItem();
@@ -496,10 +441,27 @@ public class MainController {
         setMessage("Клиент заказа «" + selected.getTitle() + "»: " + Formatters.orDash(selected.getClientName()));
     }
 
-    /**
-     * Показать заказ на вкладке «Заказы» (вызывается из карточки клиента).
-     * Фильтры сбрасываются, чтобы заказ точно был в таблице.
-     */
+    private void deleteClient(Client client) {
+        if (!Dialogs.confirm(window(), "Удаление клиента",
+                "Удалить клиента «" + client.getFullName() + "»?",
+                "Клиента с заказами удалить нельзя. Действие нельзя отменить.", "Удалить")) return;
+        try {
+            clientService.delete(client.getId());
+            if (reloadFromDatabase()) setMessage("Удалён клиент «" + client.getFullName() + "»");
+        } catch (RuntimeException e) {
+            Dialogs.showError(window(), "Клиент не удалён", e);
+        }
+    }
+
+    private void saveClient(Client original) {
+        ClientDialog.show(window(), clientService, original).ifPresent(client -> {
+            if (reloadFromDatabase()) {
+                clientsViewController.selectClient(client.getId());
+                setMessage("Сохранён клиент «" + client.getFullName() + "»");
+            }
+        });
+    }
+
     private void showOrder(int orderId) {
         mainTabs.getSelectionModel().select(ordersTab);
         resetFilterControls();
@@ -510,14 +472,6 @@ public class MainController {
             setMessage("Открыт заказ «" + selected.getTitle() + "»");
         }
     }
-
-    private void showNotImplemented(String title, String message) {
-        Dialogs.showInfo(window(), title, "Раздел в разработке", message);
-    }
-
-    // =====================================================================
-    // КАРТОЧКА ЗАКАЗА И СТРОКА СОСТОЯНИЯ
-    // =====================================================================
 
     private void showDetails(RecordingOrder order) {
         boolean hasOrder = order != null;
@@ -547,7 +501,6 @@ public class MainController {
     private void updateCount() {
         countLabel.setText("Показано: " + visibleOrders.size() + " из " + loadedOrders.size());
     }
-
 
     private void setMessage(String text) {
         messageLabel.setText(text);

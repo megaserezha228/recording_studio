@@ -7,11 +7,10 @@ import com.studio.api.domain.StudioTypes.Role;
 public final class Accounts {
     private Accounts() {
     }
-    public enum ClientType { WEB, NATIVE }
     public record Login(@NotBlank @Email @Size(max = 150) String email,
-            @NotBlank @Size(max = 72) String password, ClientType clientType) {
+            @NotBlank @Size(max = 72) String password) {
     }
-    public record Token(@NotBlank @Size(max = 200) String refreshToken, ClientType clientType) {
+    public record Token(@NotBlank @Size(max = 200) String refreshToken) {
     }
     public record Password(@NotBlank String currentPassword, @NotBlank String newPassword) {
     }

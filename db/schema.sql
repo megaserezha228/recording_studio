@@ -1,5 +1,3 @@
--- Скрипт создания схемы БД "Студия звукозаписи"
--- База recording_studio должна быть уже создана.
 SET client_encoding = 'UTF8';
 
 DROP TABLE IF EXISTS recording_orders CASCADE;
@@ -35,7 +33,6 @@ CREATE TABLE recording_orders (
         FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
 );
 
--- Тестовые данные: клиенты
 INSERT INTO clients (full_name, email, phone, role) VALUES
 ('Иван Морозов',    'morozov@mail.ru',  '+79001112233', 'SOLO_ARTIST'),
 ('Группа Звёзды',   'stars@mail.ru',    '+79002223344', 'BAND'),
@@ -43,7 +40,6 @@ INSERT INTO clients (full_name, email, phone, role) VALUES
 ('Лейбл Мечта',     'dream@mail.ru',    '+79004445566', 'LABEL'),
 ('Пётр Волков',     'volkov@mail.ru',   '+79005556677', 'SOLO_ARTIST');
 
--- Тестовые данные: заказы
 INSERT INTO recording_orders
 (title, description, status, type, priority, client_id, recording_date, hours, price) VALUES
 ('Запись сингла',        'Запись вокальной партии',           'CREATED',     'SINGLE',    'HIGH',   1, '2026-02-15', 4,  14400),

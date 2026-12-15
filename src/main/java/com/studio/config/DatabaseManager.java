@@ -8,7 +8,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.Properties;
-
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public final class DatabaseManager {
 
@@ -17,7 +18,7 @@ public final class DatabaseManager {
     private static Properties config;
 
     private DatabaseManager() {
-        // утилитный класс
+        
     }
 
     private static synchronized Properties config() {
@@ -25,7 +26,9 @@ public final class DatabaseManager {
             return config;
         }
         Properties props = new Properties();
-        try (InputStream in = DatabaseManager.class.getClassLoader().getResourceAsStream(CONFIG_FILE)) {
+        Path shared = Path.of("db-shared.properties");
+        try (InputStream in = Files.exists(shared) ? Files.newInputStream(shared)
+                : DatabaseManager.class.getClassLoader().getResourceAsStream(CONFIG_FILE)) {
             if (in == null) {
                 throw new DatabaseException("Не найден файл настроек " + CONFIG_FILE, null);
             }
@@ -40,6 +43,10 @@ public final class DatabaseManager {
         }
         config = props;
         return config;
+    }
+
+    public static boolean shared() {
+        return Boolean.parseBoolean(config().getProperty("db.shared", "false"));
     }
 
     public static Connection getConnection() throws SQLException {
